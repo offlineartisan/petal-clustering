@@ -149,15 +149,18 @@ fn expand_cluster(
     min_samples: usize,
     neighborhoods: &[Vec<usize>],
 ) {
-    let mut to_visit = vec![idx];
-    while let Some(cur) = to_visit.pop() {
-        if visited[cur] {
+    // Resume each neighborhood from the back to preserve the LIFO visit order
+    // without stacking duplicate indices from overlapping neighborhoods.
+    let mut to_visit = vec![std::slice::from_ref(&idx).iter()];
+    while let Some(neighbors) = to_visit.last_mut() {
+        let Some(&cur) = neighbors.rfind(|&&n| !visited[n]) else {
+            to_visit.pop();
             continue;
-        }
+        };
         visited[cur] = true;
         cluster.push(cur);
         if neighborhoods[cur].len() >= min_samples {
-            to_visit.extend(neighborhoods[cur].iter().filter(|&n| !visited[*n]));
+            to_visit.push(neighborhoods[cur].iter());
         }
     }
 }
@@ -196,6 +199,25 @@ mod test {
 
         assert_eq!(hashmap! {0 => vec![0, 1, 2, 3], 1 => vec![4, 5]}, clusters);
         assert_eq!(Vec::<usize>::new(), noise);
+    }
+
+    #[test]
+    fn expand_overlapping_neighborhoods() {
+        // Both core points reach 1. Visit it from 3 before resuming 0.
+        let neighborhoods = vec![
+            vec![0, 1, 2, 3],
+            vec![0, 1, 3],
+            vec![0, 2],
+            vec![3, 0, 4, 1],
+            vec![3, 4, 5],
+            vec![4, 5],
+        ];
+        let mut visited = [false; 6];
+        let mut cluster = Vec::new();
+        expand_cluster(&mut cluster, &mut visited, 0, 4, &neighborhoods);
+
+        assert_eq!(cluster, [0, 3, 1, 4, 2]);
+        assert_eq!(visited, [true, true, true, true, true, false]);
     }
 
     #[test]
